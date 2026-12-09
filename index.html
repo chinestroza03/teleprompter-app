@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Teleprompter">
+  <meta name="description" content="Teleprompter móvil OLED con modo espejo para soporte físico, control de velocidad, tamaño, fuente y ancho.">
+
+  <title>MirrorPrompt — Teleprompter Móvil</title>
+
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./css/styles.css">
+</head>
+<body>
+  <!-- =========================================================
+       VISTA 1: BIBLIOTECA DE GUIONES
+       ========================================================= -->
+  <section id="view-library" class="view" aria-label="Biblioteca de guiones">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">⇄</span>
+        <div>
+          <h1 class="brand-title">MirrorPrompt</h1>
+          <p class="brand-subtitle">Teleprompter para soporte y espejo</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="btn-install-pwa" class="btn btn-ghost btn-sm" hidden aria-label="Instalar aplicación">
+          Instalar
+        </button>
+        <button type="button" id="btn-new-script" class="btn btn-primary">
+          <span aria-hidden="true">＋</span> Nuevo
+        </button>
+      </div>
+    </header>
+
+    <main class="library-content">
+      <div id="scripts-list" class="scripts-grid" role="list"></div>
+
+      <div id="empty-state" class="empty-state" hidden>
+        <div class="empty-icon" aria-hidden="true">📜</div>
+        <h2>Sin guiones todavía</h2>
+        <p>Crea tu primer guion para proyectarlo en tu soporte de teleprompter con modo espejo.</p>
+        <button type="button" id="btn-empty-new" class="btn btn-primary btn-lg">
+          ＋ Crear primer guion
+        </button>
+      </div>
+    </main>
+  </section>
+
+  <!-- =========================================================
+       VISTA 2: EDITOR DE GUION
+       ========================================================= -->
+  <section id="view-editor" class="view" hidden aria-label="Editor de guion">
+    <header class="topbar">
+      <button type="button" id="btn-editor-back" class="btn btn-ghost" aria-label="Volver a la biblioteca">
+        ← Guiones
+      </button>
+      <span id="save-status" class="save-badge" aria-live="polite">Guardado</span>
+      <button type="button" id="btn-editor-delete" class="btn btn-icon btn-danger-ghost" aria-label="Eliminar guion" title="Eliminar guion">
+        🗑
+      </button>
+    </header>
+
+    <div class="editor-container">
+      <label for="input-script-title" class="sr-only">Título del guion</label>
+      <input
+        type="text"
+        id="input-script-title"
+        class="editor-title-input"
+        placeholder="Título del guion..."
+        maxlength="120"
+        autocomplete="off"
+      >
+
+      <label for="input-script-content" class="sr-only">Contenido del guion</label>
+      <textarea
+        id="input-script-content"
+        class="editor-textarea"
+        placeholder="Escribe o pega aquí el texto de tu guion...&#10;&#10;Consejo: deja líneas en blanco para marcar pausas naturales al hablar."
+      ></textarea>
+    </div>
+
+    <footer class="editor-footer">
+      <div id="editor-stats" class="editor-stats">0 palabras · ~0:00</div>
+      <button type="button" id="btn-open-prompter" class="btn btn-primary btn-lg">
+        Teleprompter ▶
+      </button>
+    </footer>
+  </section>
+
+  <!-- =========================================================
+       VISTA 3: MODO TELEPROMPTER (PANTALLA OLED NEGRO PURO)
+       ========================================================= -->
+  <section id="view-prompter" class="view prompter-view" hidden aria-label="Modo Teleprompter">
+    <!-- Guías visuales del ancho del texto (visibles al calibrar el ancho) -->
+    <div id="width-guides" class="width-guides" aria-hidden="true">
+      <div class="width-guide-box"></div>
+    </div>
+
+    <!-- Indicador lateral sutil de altura de lectura (nivel de cámara/ojos) -->
+    <div id="reading-guide" class="reading-guide" aria-hidden="true">
+      <span class="guide-marker guide-marker-left">▸</span>
+      <span class="guide-line"></span>
+      <span class="guide-marker guide-marker-right">◂</span>
+    </div>
+
+    <!-- Escenario táctil y contenedor espejado -->
+    <div id="prompter-stage" class="prompter-stage">
+      <div id="prompter-viewport" class="prompter-viewport" data-mirror="horizontal">
+        <div id="prompter-track" class="prompter-track">
+          <article id="prompter-text" class="prompter-text"></article>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cuenta regresiva (también se espeja automáticamente para verse al derecho en el cristal) -->
+    <div id="countdown-overlay" class="countdown-overlay" hidden aria-live="assertive">
+      <span id="countdown-number" class="countdown-number">3</span>
+    </div>
+
+    <!-- Indicador fugaz al pausar/reanudar con un toque -->
+    <div id="tap-feedback" class="tap-feedback" hidden aria-hidden="true">▶</div>
+
+    <!-- Barra superior flotante (se auto-oculta al reproducir) -->
+    <header id="prompter-topbar" class="prompter-hud prompter-topbar">
+      <button type="button" id="btn-prompter-back" class="hud-btn" aria-label="Salir del teleprompter">
+        ← Salir
+      </button>
+
+      <div class="hud-quick-group">
+        <button
+          type="button"
+          id="btn-quick-mirror"
+          class="hud-btn hud-pill"
+          aria-label="Cambiar modo espejo"
+          title="Alternar modo espejo"
+        >
+          <span aria-hidden="true">⇄</span>
+          <span id="label-quick-mirror">Espejo H</span>
+        </button>
+
+        <button
+          type="button"
+          id="btn-fullscreen"
+          class="hud-btn hud-icon-btn"
+          aria-label="Pantalla completa"
+          title="Pantalla completa"
+        >
+          ⛶
+        </button>
+
+        <button
+          type="button"
+          id="btn-open-settings"
+          class="hud-btn hud-pill hud-pill-accent"
+          aria-label="Abrir ajustes del teleprompter"
+        >
+          ⚙ Ajustes
+        </button>
+      </div>
+    </header>
+
+    <!-- Barra de progreso ultradelgada en el borde inferior -->
+    <div class="prompter-progress-track" aria-hidden="true">
+      <div id="prompter-progress-bar" class="prompter-progress-bar"></div>
+    </div>
+
+    <!-- Barra inferior flotante (se auto-oculta al reproducir) -->
+    <footer id="prompter-bottombar" class="prompter-hud prompter-bottombar">
+      <button
+        type="button"
+        id="btn-prompter-reset"
+        class="hud-btn hud-icon-btn"
+        aria-label="Volver al inicio del guion"
+        title="Volver al inicio"
+      >
+        ↺
+      </button>
+
+      <button
+        type="button"
+        id="btn-prompter-play"
+        class="play-fab"
+        aria-label="Iniciar o pausar desplazamiento"
+      >
+        <span id="icon-play-state" aria-hidden="true">▶</span>
+      </button>
+
+      <div class="speed-stepper" role="group" aria-label="Velocidad rápida">
+        <button type="button" id="btn-speed-down" class="hud-btn hud-step-btn" aria-label="Reducir velocidad">−</button>
+        <button type="button" id="btn-speed-badge" class="speed-readout" aria-label="Abrir ajuste de velocidad">
+          <span class="speed-readout-label">VEL</span>
+          <strong id="label-quick-speed">30</strong>
+        </button>
+        <button type="button" id="btn-speed-up" class="hud-btn hud-step-btn" aria-label="Aumentar velocidad">＋</button>
+      </div>
+    </footer>
+  </section>
+
+  <!-- =========================================================
+       PANEL MODAL DE AJUSTES EN VIVO (<dialog> nativo)
+       ========================================================= -->
+  <dialog id="dialog-settings" class="settings-sheet" closedby="any" aria-labelledby="settings-title">
+    <div class="sheet-header">
+      <h1 id="settings-title" class="sheet-title">Ajustes del Teleprompter</h1>
+      <form method="dialog">
+        <button type="submit" value="close" class="btn btn-ghost btn-sm" autofocus>Listo</button>
+      </form>
+    </div>
+
+    <div class="sheet-body">
+      <!-- 1. Modo Espejo -->
+      <div class="control-group">
+        <div class="control-header">
+          <span class="control-label">Reflejo / Modo Espejo</span>
+          <span id="val-mirror" class="control-value">Horizontal (↔)</span>
+        </div>
+        <div class="segmented-control" role="radiogroup" aria-label="Modo espejo">
+          <button type="button" class="seg-btn" data-mirror-opt="none">Normal</button>
+          <button type="button" class="seg-btn" data-mirror-opt="horizontal">Espejo ↔</button>
+          <button type="button" class="seg-btn" data-mirror-opt="vertical">Espejo ↕</button>
+          <button type="button" class="seg-btn" data-mirror-opt="both">Ambos ↔↕</button>
+        </div>
+      </div>
+
+      <!-- 2. Velocidad de avance -->
+      <div class="control-group">
+        <div class="control-header">
+          <label for="slider-speed" class="control-label">Velocidad de avance</label>
+          <span id="val-speed" class="control-value">30</span>
+        </div>
+        <div class="slider-row">
+          <button type="button" class="step-mini" data-step-target="slider-speed" data-step-delta="-2" aria-label="Disminuir velocidad">−</button>
+          <input type="range" id="slider-speed" min="1" max="100" step="1" value="30">
+          <button type="button" class="step-mini" data-step-target="slider-speed" data-step-delta="2" aria-label="Aumentar velocidad">＋</button>
+        </div>
+      </div>
+
+      <!-- 3. Tamaño de texto -->
+      <div class="control-group">
+        <div class="control-header">
+          <label for="slider-fontsize" class="control-label">Tamaño de texto</label>
+          <span id="val-fontsize" class="control-value">48 px</span>
+        </div>
+        <div class="slider-row">
+          <button type="button" class="step-mini" data-step-target="slider-fontsize" data-step-delta="-2" aria-label="Disminuir tamaño de letra">A−</button>
+          <input type="range" id="slider-fontsize" min="22" max="96" step="1" value="48">
+          <button type="button" class="step-mini" data-step-target="slider-fontsize" data-step-delta="2" aria-label="Aumentar tamaño de letra">A＋</button>
+        </div>
+      </div>
+
+      <!-- 4. Ancho del espacio del texto -->
+      <div class="control-group">
+        <div class="control-header">
+          <label for="slider-width" class="control-label">Ancho del área de texto</label>
+          <span id="val-width" class="control-value">80%</span>
+        </div>
+        <div class="slider-row">
+          <button type="button" class="step-mini" data-step-target="slider-width" data-step-delta="-5" aria-label="Estrechar columna">▸◂</button>
+          <input type="range" id="slider-width" min="35" max="100" step="1" value="80">
+          <button type="button" class="step-mini" data-step-target="slider-width" data-step-delta="5" aria-label="Ensanchar columna">◂▸</button>
+        </div>
+      </div>
+
+      <!-- 5. Fuente tipográfica -->
+      <div class="control-group">
+        <div class="control-header">
+          <span class="control-label">Fuente</span>
+        </div>
+        <div class="font-grid" role="radiogroup" aria-label="Fuente tipográfica">
+          <button type="button" class="font-chip" data-font-opt="sans">Sans Limpia</button>
+          <button type="button" class="font-chip" data-font-opt="bold">Extra Gruesa</button>
+          <button type="button" class="font-chip" data-font-opt="geometric">Geométrica</button>
+          <button type="button" class="font-chip" data-font-opt="serif">Editorial</button>
+          <button type="button" class="font-chip" data-font-opt="mono">Monoespaciada</button>
+        </div>
+      </div>
+
+      <!-- 6. Interlineado y Alineación -->
+      <div class="control-group">
+        <div class="control-header">
+          <label for="slider-lineheight" class="control-label">Separación entre líneas</label>
+          <span id="val-lineheight" class="control-value">1.45×</span>
+        </div>
+        <div class="slider-row">
+          <input type="range" id="slider-lineheight" min="1.15" max="2.0" step="0.05" value="1.45">
+        </div>
+      </div>
+
+      <div class="control-row-split">
+        <!-- Cuenta regresiva -->
+        <div class="control-group">
+          <div class="control-header">
+            <span class="control-label">Cuenta regresiva</span>
+          </div>
+          <div class="segmented-control" role="radiogroup" aria-label="Cuenta regresiva">
+            <button type="button" class="seg-btn" data-countdown-opt="0">Off</button>
+            <button type="button" class="seg-btn" data-countdown-opt="3">3s</button>
+            <button type="button" class="seg-btn" data-countdown-opt="5">5s</button>
+            <button type="button" class="seg-btn" data-countdown-opt="10">10s</button>
+          </div>
+        </div>
+
+        <!-- Alineación y color -->
+        <div class="control-group">
+          <div class="control-header">
+            <span class="control-label">Alineación y guía</span>
+          </div>
+          <div class="segmented-control">
+            <button type="button" class="seg-btn" data-align-opt="left" aria-label="Alinear a la izquierda">Izq</button>
+            <button type="button" class="seg-btn" data-align-opt="center" aria-label="Centrar texto">Centro</button>
+            <button type="button" id="btn-toggle-guide" class="seg-btn" aria-pressed="true">Guía</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Color del texto para cristal -->
+      <div class="control-group">
+        <div class="control-header">
+          <span class="control-label">Color de texto (alto contraste OLED)</span>
+        </div>
+        <div class="color-row" role="radiogroup" aria-label="Color de texto">
+          <button type="button" class="color-swatch" data-color-opt="#ffffff" style="--swatch:#ffffff" aria-label="Blanco puro">Blanco</button>
+          <button type="button" class="color-swatch" data-color-opt="#fef08a" style="--swatch:#fef08a" aria-label="Amarillo alto contraste">Ámbar</button>
+          <button type="button" class="color-swatch" data-color-opt="#67e8f9" style="--swatch:#67e8f9" aria-label="Cian alto contraste">Cian</button>
+          <button type="button" class="color-swatch" data-color-opt="#86efac" style="--swatch:#86efac" aria-label="Verde alto contraste">Verde</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- =========================================================
+       MODAL DE CONFIRMACIÓN DE BORRADO (<dialog> nativo)
+       ========================================================= -->
+  <dialog id="dialog-confirm-delete" class="confirm-dialog" aria-labelledby="confirm-delete-title">
+    <h1 id="confirm-delete-title" class="confirm-title">¿Eliminar este guion?</h1>
+    <p id="confirm-delete-desc" class="confirm-desc">Esta acción no se puede deshacer.</p>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" value="cancel" class="btn btn-ghost" autofocus>Cancelar</button>
+      <button type="submit" value="delete" class="btn btn-danger">Eliminar</button>
+    </form>
+  </dialog>
+
+  <!-- =========================================================
+       MODAL GUÍA DE INSTALACIÓN iOS / ANDROID
+       ========================================================= -->
+  <dialog id="dialog-ios-install" class="confirm-dialog" closedby="any" aria-labelledby="ios-install-title">
+    <h1 id="ios-install-title" class="confirm-title">Instalar en pantalla completa</h1>
+    <p class="confirm-desc">
+      En iPhone/Safari toca el botón <strong>Compartir</strong> y elige <strong>"Agregar a inicio"</strong> para abrir el teleprompter a pantalla completa sin barras del navegador.
+    </p>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" value="ok" class="btn btn-primary" autofocus>Entendido</button>
+    </form>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
